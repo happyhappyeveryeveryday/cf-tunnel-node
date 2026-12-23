@@ -1,0 +1,50 @@
+name: keepalive
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure node workflow is running
+        env:
+          GH_TOKEN: ${{ secrets.GH_RENEW_TOKEN }}
+          CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_TUNNEL_ID: ${{ secrets.CF_TUNNEL_ID }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${{ github.repository }}"
+          runs=$(curl -fsSL -H "Authorization: token $GH_TOKEN" "$api/actions/workflows/node.yml/runs?per_page=30")
+          active=$(printf '%s' "$runs" | python3 -c 'import sys,json; r=json.load(sys.stdin).get("workflow_runs",[]); print(sum(1 for x in r if x.get("status") in ("in_progress","queued","waiting","pending","requested")))')
+          echo "active node runs: $active"
+          t=$(curl -s -m 30 -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/cfd_tunnel/$CF_TUNNEL_ID" || true)
+          echo "tunnel: $(printf '%s' "$t" | head -c 200)"
+          if [ "$active" -eq 0 ]; then
+            curl -s -X POST -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/actions/workflows/node.yml/dispatches" -d '{"ref":"main"}'
+            echo "dispatched node workflow"
+          fi
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Daily heartbeat commit
+        run: |
+          set -euo pipefail
+          day=$(date -u +%F)
+          current=$(head -c 10 heartbeat.txt 2>/dev/null || true)
+          if [ "$current" != "$day" ]; then
+            echo "$day" > heartbeat.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add heartbeat.txt
+            git commit -m "keepalive: $day"
+            git push
+            echo "heartbeat committed"
+          else
+            echo "heartbeat already done for $day"
+          fi
