@@ -1,0 +1,82 @@
+name: cf-vpn-node
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cf-vpn-node
+  cancel-in-progress: false
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      TUNNEL_TOKEN: ${{ secrets.CF_TUNNEL_TOKEN }}
+      VLESS_UUID: ${{ secrets.VLESS_UUID }}
+      TROJAN_PASSWORD: ${{ secrets.TROJAN_PASSWORD }}
+    steps:
+      - name: Install cloudflared
+        run: |
+          curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x /tmp/cloudflared
+      - name: Install sing-box
+        run: |
+          ver=$(curl -fsSL https://api.github.com/repos/SagerNet/sing-box/releases/latest | grep -oP '"tag_name":\s*"v\K[^"]+')
+          echo "sing-box version: $ver"
+          curl -fsSL -o /tmp/sb.tgz "https://github.com/SagerNet/sing-box/releases/download/v${ver}/sing-box-${ver}-linux-amd64.tar.gz"
+          tar -xzf /tmp/sb.tgz -C /tmp
+          mv /tmp/sing-box-${ver}-linux-amd64/sing-box /tmp/sing-box
+          chmod +x /tmp/sing-box
+          /tmp/sing-box version
+      - name: Write sing-box config
+        run: |
+          cat > /tmp/sb.json <<EOF
+          {
+            "log": {"level": "info", "timestamp": true},
+            "inbounds": [
+              {
+                "type": "vless",
+                "tag": "vless-ws",
+                "listen": "127.0.0.1",
+                "listen_port": 8080,
+                "users": [{"name": "ADMIN", "uuid": "${VLESS_UUID}", "flow": ""}],
+                "transport": {"type": "ws", "path": "/ws"}
+              },
+              {
+                "type": "trojan",
+                "tag": "trojan-ws",
+                "listen": "127.0.0.1",
+                "listen_port": 8081,
+                "users": [{"name": "ADMIN", "password": "${TROJAN_PASSWORD}"}],
+                "transport": {"type": "ws", "path": "/tr"}
+              }
+            ],
+            "outbounds": [{"type": "direct", "tag": "direct"}],
+            "route": {"final": "direct"}
+          }
+          EOF
+          cat /tmp/sb.json
+      - name: Run node
+        timeout-minutes: 342
+        run: |
+          /tmp/sing-box run -c /tmp/sb.json > /tmp/sb.log 2>&1 &
+          /tmp/cloudflared tunnel --no-autoupdate run --token "$TUNNEL_TOKEN" > /tmp/cf.log 2>&1 &
+          sleep 60
+          echo '--- cloudflared log ---'
+          tail -n 25 /tmp/cf.log || true
+          echo '--- sing-box log ---'
+          tail -n 25 /tmp/sb.log || true
+          sleep 20100
+      - name: Self renew
+        if: always()
+        run: |
+          curl -s -X POST \
+            -H "Authorization: token ${{ secrets.GH_RENEW_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/node.yml/dispatches" \
+            -d '{"ref":"main"}'
