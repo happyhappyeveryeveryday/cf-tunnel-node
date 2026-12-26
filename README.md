@@ -21,3 +21,9 @@ GitHub Actions 托管的自续型 Cloudflare Tunnel 节点（public 仓库）。
 ## Secrets
 
 `CF_TUNNEL_TOKEN` `VLESS_UUID` `TROJAN_PASSWORD` `GH_RENEW_TOKEN` `CF_API_TOKEN` `CF_ACCOUNT_ID` `CF_TUNNEL_ID`
+
+## 状态页（GitHub Pages）
+
+- `docs/index.html`：状态页，竖条表示最近 288 次（约 48 小时）的上报，绿色全部可达、黄色部分不可达、红色为上报中断（页面按最近一次上报时间判断）、灰色无数据，下方还有实例续期的倒计时。
+- `docs/data.json`：上报数据，由 `status/probe.py` 写入。
+- 上报在 `node.yml` 的 `Run node` 步骤内部每 10 分钟跑一次，探针走的就是节点自身网络，结果直接提交回仓库。

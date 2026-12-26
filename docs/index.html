@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cf-tunnel-node · 服务状态</title>
+<style>
+:root{--paper:#F0EFEB;--ink:#1C1C1A;--muted:rgba(28,28,26,.58);--line:rgba(28,28,26,.14);--ok:#43593B;--warn:#D4A017;--bad:#A3372F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:Inter,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;padding:28px 18px 44px}
+.wrap{max-width:880px;margin:0 auto}
+h1{font-size:22px;font-weight:800;letter-spacing:-.01em;margin:0 0 4px}
+.sub{font-size:13px;color:var(--muted);margin-bottom:22px}
+.card{background:#F7F6F2;border-radius:20px;padding:20px 22px;margin-bottom:16px}
+h2{font-size:15px;font-weight:700;margin:0 0 4px}
+.hint{font-size:12px;color:var(--muted);margin-bottom:14px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:46px;overflow:hidden}
+.bar{flex:1 1 0;min-width:2px;height:100%;border-radius:2px;background:var(--line);transition:background .2s}
+.bar.ok{background:var(--ok)}
+.bar.warn{background:var(--warn)}
+.bar.bad{background:var(--bad)}
+.bar.empty{background:rgba(28,28,26,.07)}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:12px;flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:2px;display:inline-block}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.t{background:#FFF;border-radius:12px;padding:10px 12px}
+.t .n{font-size:12px;color:var(--muted)}
+.t .v{font-size:15px;font-weight:700;margin-top:2px}
+.v.ok{color:var(--ok)}.v.bad{color:var(--bad)}.v.warn{color:var(--warn)}
+.big{font-size:30px;font-weight:800;letter-spacing:-.02em}
+.meta{font-size:12px;color:var(--muted);margin-top:6px}
+.countdown{font-variant-numeric:tabular-nums}
+@media(max-width:560px){.grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>cf-tunnel-node</h1>
+  <div class="sub">GitHub Actions 自续节点 · 每 10 分钟探测一次，经节点访问外网目标</div>
+
+  <div class="card">
+    <h2>服务可用性</h2>
+    <div class="hint" id="hint">正在读取上报数据…</div>
+    <div class="bars" id="bars"></div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--ok)"></i>全部可达</span>
+      <span><i class="dot" style="background:var(--warn)"></i>部分不可达</span>
+      <span><i class="dot" style="background:var(--bad)"></i>上报中断</span>
+      <span><i class="dot" style="background:rgba(28,28,26,.07)"></i>无数据</span>
+    </div>
+    <div class="grid" id="targets"></div>
+  </div>
+
+  <div class="card">
+    <h2>实例续期</h2>
+    <div class="hint">当前实例到点后自触发下一轮，出口会换一台 runner</div>
+    <div class="big countdown" id="cd">--:--:--</div>
+    <div class="meta" id="cdmeta"></div>
+  </div>
+</div>
+<script>
+const STALE_MIN = 15, SHOW = 288;
+async function load(){
+  try{
+    const r = await fetch('data.json?ts=' + Date.now(), {cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    render(await r.json());
+  }catch(e){
+    document.getElementById('hint').textContent = '读取 data.json 失败：' + e.message;
+    markStale();
+  }
+}
+function markStale(){
+  const bars = document.getElementById('bars');
+  if(bars.lastElementChild) bars.lastElementChild.className = 'bar bad';
+}
+function render(d){
+  const hist = (d.history || []).slice(-SHOW);
+  const bars = document.getElementById('bars');
+  bars.innerHTML = '';
+  const pad = SHOW - hist.length;
+  for(let i=0;i<pad;i++){ const b=document.createElement('div'); b.className='bar empty'; bars.appendChild(b); }
+  hist.forEach(h=>{
+    const ok = h.x !== false && h.google !== false && h.openai !== false && h.youtube !== false;
+    const b=document.createElement('div');
+    b.className = 'bar ' + (ok ? 'ok' : 'warn');
+    b.title = h.t + ' · ' + (ok ? '全部可达' : '部分不可达');
+    bars.appendChild(b);
+  });
+  const upd = new Date(d.updated).getTime();
+  const lagMin = (Date.now() - upd) / 60000;
+  const stale = lagMin > STALE_MIN;
+  if(stale) markStale();
+
+  const last = hist[hist.length-1] || {};
+  const names = {x:'X', google:'Google', openai:'OpenAI', youtube:'YouTube'};
+  document.getElementById('targets').innerHTML = Object.keys(names).map(k=>{
+    const v = last[k];
+    const cls = v === true ? 'ok' : (v === false ? 'bad' : 'warn');
+    const txt = v === true ? '可达' : (v === false ? '不可达' : '无数据');
+    return `<div class="t"><div class="n">${names[k]}</div><div class="v ${cls}">${txt}</div></div>`;
+  }).join('');
+
+  const okCount = hist.filter(h=>h.x!==false&&h.google!==false&&h.openai!==false&&h.youtube!==false).length;
+  const avail = hist.length ? (okCount / hist.length * 100).toFixed(1) : '--';
+  document.getElementById('hint').textContent = `可用性 ${avail}% · 最近上报 ${lagMin.toFixed(0)} 分钟前` + (stale ? ' · 上报已中断' : '');
+
+  if(d.renew_at){
+    const target = new Date(d.renew_at).getTime();
+    clearInterval(window._cdTimer);
+    const tick = ()=>{
+      const left = target - Date.now();
+      const el = document.getElementById('cd');
+      if(left <= 0){ el.textContent = '续期中…'; return; }
+      const h=Math.floor(left/3600000), m=Math.floor(left%3600000/60000), s=Math.floor(left%60000/1000);
+      el.textContent = `${h} 小时 ${String(m).padStart(2,'0')} 分 ${String(s).padStart(2,'0')} 秒`;
+    };
+    tick(); window._cdTimer = setInterval(tick, 1000);
+    document.getElementById('cdmeta').textContent = '预计续期时间（UTC）：' + new Date(d.renew_at).toISOString().replace('T',' ').slice(0,19);
+  }
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
