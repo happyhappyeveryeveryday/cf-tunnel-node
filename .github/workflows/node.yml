@@ -19,18 +19,12 @@ jobs:
       TUNNEL_TOKEN: ${{ secrets.CF_TUNNEL_TOKEN }}
       VLESS_UUID: ${{ secrets.VLESS_UUID }}
       TROJAN_PASSWORD: ${{ secrets.TROJAN_PASSWORD }}
+      GH_RENEW_TOKEN: ${{ secrets.GH_RENEW_TOKEN }}
     steps:
-      - name: Checkout status page
+      - name: Checkout
         uses: actions/checkout@v4
         with:
-          persist-credentials: true
-      - name: Prepare git for status commits
-        env:
-          GH_RENEW_TOKEN: ${{ secrets.GH_RENEW_TOKEN }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_RENEW_TOKEN}@github.com/${{ github.repository }}.git"
+          persist-credentials: false
       - name: Install cloudflared
         run: |
           curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
@@ -85,13 +79,7 @@ jobs:
           export RENEW_AT=$(date -u -d '+336 minutes' +%Y-%m-%dT%H:%M:%SZ)
           echo "renew_at=$RENEW_AT"
           ( while true; do
-              git pull --rebase -q origin main >/dev/null 2>&1 || git rebase --abort >/dev/null 2>&1 || true
               python3 status/probe.py || true
-              git add docs/data.json || true
-              if ! git diff --cached --quiet; then
-                git commit -q -m "status: $(date -u +%FT%TZ)" >/dev/null 2>&1 || true
-                git push -q origin HEAD:main >/dev/null 2>&1 || true
-              fi
               sleep 540
             done ) &
           sleep 20100
