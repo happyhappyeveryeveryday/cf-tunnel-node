@@ -85,11 +85,12 @@ jobs:
           export RENEW_AT=$(date -u -d '+336 minutes' +%Y-%m-%dT%H:%M:%SZ)
           echo "renew_at=$RENEW_AT"
           ( while true; do
+              git pull --rebase -q origin main >/dev/null 2>&1 || git rebase --abort >/dev/null 2>&1 || true
               python3 status/probe.py || true
               git add docs/data.json || true
               if ! git diff --cached --quiet; then
-                git commit -m "status: $(date -u +%FT%TZ)" >/dev/null 2>&1 || true
-                git push -q origin HEAD:main || true
+                git commit -q -m "status: $(date -u +%FT%TZ)" >/dev/null 2>&1 || true
+                git push -q origin HEAD:main >/dev/null 2>&1 || true
               fi
               sleep 540
             done ) &
