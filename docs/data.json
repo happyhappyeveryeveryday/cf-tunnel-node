@@ -1,13 +1,6 @@
 {
- "updated": "2026-12-31T01:16:06Z",
+ "updated": "2026-12-31T01:25:08Z",
  "history": [
-  {
-   "t": "2026-12-29T06:58:51Z",
-   "x": true,
-   "google": true,
-   "openai": true,
-   "youtube": true
-  },
   {
    "t": "2026-12-29T07:07:53Z",
    "x": true,
@@ -2012,6 +2005,13 @@
   },
   {
    "t": "2026-12-31T01:16:06Z",
+   "x": true,
+   "google": true,
+   "openai": true,
+   "youtube": true
+  },
+  {
+   "t": "2026-12-31T01:25:08Z",
    "x": true,
    "google": true,
    "openai": true,
